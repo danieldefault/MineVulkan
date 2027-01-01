@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_background">#9EC7FA</color>
+    <!-- Até o Android 7.1 não há ícone adaptativo: usa o bloco sem fundo. -->
+    <item name="ic_launcher" type="drawable">@drawable/ic_block</item>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bloco de grama em projeção isométrica: topo, lateral esquerda e lateral direita. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#6DB544" android:pathData="M24,2 L43,13 L24,24 L5,13 Z" />
+    <path android:fillColor="#8A6042" android:pathData="M5,13 L24,24 L24,46 L5,35 Z" />
+    <path android:fillColor="#6B4A32" android:pathData="M43,13 L24,24 L24,46 L43,35 Z" />
+    <path android:fillColor="#5A9A38" android:pathData="M5,13 L24,24 L24,30 L19,27.1 L19,30.1 L14.5,27.5 L14.5,24.5 L9.5,21.6 L9.5,24.6 L5,22 Z" />
+    <path android:fillColor="#48802C" android:pathData="M43,13 L24,24 L24,30 L28.5,27.4 L28.5,30.4 L33.5,27.5 L33.5,24.5 L38,21.9 L38,24.9 L43,22 Z" />
+</vector>
