@@ -15,6 +15,3 @@ struct MipChain {
     std::vector<std::vector<uint32_t>> data;  // data[level] = todas as camadas daquele nível
 };
 MipChain buildMipChain(const std::vector<uint32_t>& level0, int layers);
-
-// Cor média de um bloco (face lateral) para a hotbar.
-uint32_t blockAverageColor(const std::vector<uint32_t>& textures, uint8_t block);

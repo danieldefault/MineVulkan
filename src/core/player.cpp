@@ -9,6 +9,7 @@ namespace {
 constexpr float kEps = 0.001f;
 constexpr float kPitchLimit = 1.55f;
 float& comp(Vec3& v, int a) { return a == 0 ? v.x : (a == 1 ? v.y : v.z); }
+int cell(float v) { return static_cast<int>(std::floor(v)); }
 }  // namespace
 
 void Player::applyLook(float dYaw, float dPitch) {
@@ -33,9 +34,9 @@ bool Player::overlapsBlock(int x, int y, int z) const {
 bool Player::moveAxis(const World& world, int axis, float delta) {
     if (delta == 0.0f) return false;
     comp(pos, axis) += delta;
-    int x0 = static_cast<int>(std::floor(pos.x - kHalfWidth)), x1 = static_cast<int>(std::floor(pos.x + kHalfWidth));
-    int y0 = static_cast<int>(std::floor(pos.y)), y1 = static_cast<int>(std::floor(pos.y + kHeight));
-    int z0 = static_cast<int>(std::floor(pos.z - kHalfWidth)), z1 = static_cast<int>(std::floor(pos.z + kHalfWidth));
+    int x0 = cell(pos.x - kHalfWidth), x1 = cell(pos.x + kHalfWidth);
+    int y0 = cell(pos.y), y1 = cell(pos.y + kHeight);
+    int z0 = cell(pos.z - kHalfWidth), z1 = cell(pos.z + kHalfWidth);
     bool hit = false;
     for (int y = y0; y <= y1; ++y)
         for (int z = z0; z <= z1; ++z)
@@ -56,7 +57,26 @@ bool Player::moveAxis(const World& world, int axis, float delta) {
     return hit;
 }
 
+bool Player::canClimb(const World& world, float dx, float dz) const {
+    // No chão os pés estão em altura inteira: 1.6 alcança um degrau de 1 bloco. Boiando (pés
+    // ~0.4 abaixo da superfície), alcança um topo 1 bloco acima da água.
+    constexpr float kReach = 1.6f, kProbe = 0.05f;
+    Player up = *this;
+    up.moveAxis(world, 1, std::floor(pos.y + kReach) + kEps - pos.y);  // um teto pode parar antes
+    Player alongX = up, alongZ = up;
+    return (dx != 0.0f && !alongX.moveAxis(world, 0, std::copysign(kProbe, dx))) ||
+           (dz != 0.0f && !alongZ.moveAxis(world, 2, std::copysign(kProbe, dz)));
+}
+
 void Player::step(const World& world, const PlayerInput& in, float dt) {
+    // Chunk ausente conta como sólido: mover-se dentro dele ejetaria o jogador.
+    for (float x : {pos.x - kHalfWidth, pos.x + kHalfWidth})
+        for (float z : {pos.z - kHalfWidth, pos.z + kHalfWidth})
+            if (!world.getChunk(floorDiv(cell(x), CHUNK_SIZE), floorDiv(cell(z), CHUNK_SIZE))) {
+                vel = Vec3();
+                return;
+            }
+
     // Direção de movimento no plano XZ, relativa ao yaw.
     float fx = std::sin(yaw), fz = -std::cos(yaw);
     float rx = std::cos(yaw), rz = std::sin(yaw);
@@ -65,36 +85,44 @@ void Player::step(const World& world, const PlayerInput& in, float dt) {
     float len = std::sqrt(wx * wx + wz * wz);
     if (len > 1.0f) { wx /= len; wz /= len; }
 
-    float control = onGround ? 1.0f : 0.12f;
-    vel.x += (wx * kWalkSpeed - vel.x) * control;
-    vel.z += (wz * kWalkSpeed - vel.z) * control;
+    // Na água se a altura da cintura estiver submersa.
+    inWater = world.getBlock(cell(pos.x), cell(pos.y + 0.4f), cell(pos.z)) == BLOCK_WATER;
 
-    if (in.jump && onGround) vel.y = kJumpSpeed;
-    vel.y = std::max(vel.y - kGravity * dt, -kMaxFall);
+    float control = inWater ? 0.25f : (onGround ? 1.0f : 0.12f);
+    float speed = inWater ? kSwimSpeed : kWalkSpeed;
+    vel.x += (wx * speed - vel.x) * control;
+    vel.z += (wz * speed - vel.z) * control;
+
+    if (inWater) {
+        // Arrasto forte: a velocidade vertical tende a -kSinkSpeed. Nadando para cima ele só
+        // freia a queda; um impulso acima de kSwimMaxUp (sair pela margem) perde força pela gravidade.
+        if (!in.jump || vel.y < -kSinkSpeed) vel.y += (-kSinkSpeed - vel.y) * std::min(1.0f, 4.0f * dt);
+        if (in.jump && vel.y <= kSwimMaxUp) vel.y = std::min(vel.y + kSwimUpAccel * dt, kSwimMaxUp);
+        else if (in.jump) vel.y -= kGravity * dt;
+    } else {
+        if (in.jump && onGround) vel.y = kJumpSpeed;
+        vel.y = std::max(vel.y - kGravity * dt, -kMaxFall);
+    }
 
     bool wasOnGround = onGround;
     onGround = false;
-    bool hitX = moveAxis(world, 0, vel.x * dt);
-    bool hitZ = moveAxis(world, 2, vel.z * dt);
-    float dy = vel.y * dt;
+    float dx = vel.x * dt, dy = vel.y * dt, dz = vel.z * dt;
+    bool hitX = moveAxis(world, 0, dx);
+    bool hitZ = moveAxis(world, 2, dz);
     if (moveAxis(world, 1, dy) && dy < 0) onGround = true;
 
-    // Pulo automático (essencial no touch): bateu numa parede andando no chão.
-    if ((hitX || hitZ) && wasOnGround && len > 0.1f) {
-        int fx0 = static_cast<int>(std::floor(pos.x + wx / std::max(len, 1e-4f) * 0.5f));
-        int fz0 = static_cast<int>(std::floor(pos.z + wz / std::max(len, 1e-4f) * 0.5f));
-        int fy = static_cast<int>(std::floor(pos.y));
-        bool stepBlocked = world.isSolidForPhysics(fx0, fy, fz0);
-        bool headFree = !world.isSolidForPhysics(fx0, fy + 1, fz0) && !world.isSolidForPhysics(fx0, fy + 2, fz0);
-        if (stepBlocked && headFree) vel.y = kJumpSpeed;
-    }
+    // Pulo automático (essencial no touch): sobe um degrau andando no chão ou, nadando na
+    // superfície, a margem até 1 bloco acima da água.
+    bool headOut = world.getBlock(cell(pos.x), cell(pos.y + 1.5f), cell(pos.z)) != BLOCK_WATER;
+    bool leavingWater = inWater && headOut;
+    if ((hitX || hitZ) && len > 0.1f && (wasOnGround || leavingWater) &&
+        canClimb(world, hitX ? dx : 0.0f, hitZ ? dz : 0.0f))
+        vel.y = std::max(vel.y, leavingWater ? kWaterExitSpeed : kJumpSpeed);
 }
 
 RayHit raycastBlocks(const World& world, const Vec3& origin, const Vec3& dir, float maxDist) {
     RayHit r;
-    int x = static_cast<int>(std::floor(origin.x));
-    int y = static_cast<int>(std::floor(origin.y));
-    int z = static_cast<int>(std::floor(origin.z));
+    int x = cell(origin.x), y = cell(origin.y), z = cell(origin.z);
     int sx = dir.x > 0 ? 1 : -1, sy = dir.y > 0 ? 1 : -1, sz = dir.z > 0 ? 1 : -1;
     auto inv = [](float d) { return d != 0.0f ? std::fabs(1.0f / d) : 1e30f; };
     float tdx = inv(dir.x), tdy = inv(dir.y), tdz = inv(dir.z);

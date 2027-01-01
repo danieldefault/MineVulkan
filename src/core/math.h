@@ -10,7 +10,6 @@ struct Vec3 {
     Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
     Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
     Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
-    Vec3& operator+=(const Vec3& o) { x += o.x; y += o.y; z += o.z; return *this; }
 };
 
 inline float dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -80,6 +79,13 @@ inline Mat4 rot2ToMat4(const Rot2& r) {
     m.m[0] = r.a; m.m[4] = r.b;
     m.m[1] = r.c; m.m[5] = r.d;
     return m;
+}
+
+// Quadrado da distância de p ao ponto mais próximo da caixa (0 se p está dentro).
+inline float aabbDistance2(const Vec3& p, const Vec3& mn, const Vec3& mx) {
+    auto gap = [](float v, float lo, float hi) { return v < lo ? lo - v : (v > hi ? v - hi : 0.0f); };
+    Vec3 d(gap(p.x, mn.x, mx.x), gap(p.y, mn.y, mx.y), gap(p.z, mn.z, mx.z));
+    return dot(d, d);
 }
 
 // Plano de frustum: dot(n, p) + d >= 0 significa "dentro".

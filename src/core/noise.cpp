@@ -45,7 +45,10 @@ float Noise2D::perlin(float x, float y) const {
 float Noise2D::fbm(float x, float y, int octaves, float lacunarity, float gain) const {
     float sum = 0, amp = 1, freq = 1, norm = 0;
     for (int i = 0; i < octaves; ++i) {
-        sum += perlin(x * freq, y * freq) * amp;
+        // Perlin vale 0 em todo nó inteiro. Sem deslocar cada oitava, os nós coincidem e o mundo
+        // repete a mesma malha de colunas "neutras" (a origem, inclusive) em qualquer seed.
+        const float n = static_cast<float>(i);
+        sum += perlin(x * freq + n * 17.37f, y * freq + n * 41.73f + 0.5f) * amp;
         norm += amp;
         amp *= gain;
         freq *= lacunarity;
