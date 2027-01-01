@@ -76,6 +76,7 @@ private:
     bool saveEnabled_ = false;
     uint64_t savedRevision_ = 0;
     Vec3 savedPos_;
+    float savedYaw_ = 0, savedPitch_ = 0;
     int savedSlot_ = 0;
     double lastSaveTime_ = -1.0;
 

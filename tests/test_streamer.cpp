@@ -3,6 +3,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <limits>
 #include <map>
 #include <memory>
 #include <random>
@@ -314,28 +316,31 @@ void testEditsSurviveUnload() {
     s.checkLoaded();
 }
 
-// Destruir descarta a fila: basta uma destruição bem mais rápida que a melhor geração da fila
-// inteira. As repetições só absorvem interrupções da máquina.
+// Destruir descarta a fila. Mede CPU do processo, não relógio: quem esvazia a fila gasta sempre as
+// 8 gerações, por mais que a máquina interrompa as threads. Quem a descarta pode gastá-las se o
+// worker terminar antes da destruição, daí as tentativas.
 void testDestroyDiscardsQueue() {
     World w(17);
-    auto bestDestroy = Clock::duration::max(), bestQueue = Clock::duration::max();
-    for (int i = 0; i < 300 && !(bestDestroy < bestQueue / 2); ++i) {
-        auto streamer = std::make_unique<ChunkStreamer>(w);
-        streamer->update(mid(-7), mid(4), 4);
-        CHECK(!streamer->idle());
-        auto t0 = Clock::now();
-        streamer.reset();
-        bestDestroy = std::min(bestDestroy, Clock::now() - t0);
-
-        t0 = Clock::now();
+    std::clock_t queueCpu = std::numeric_limits<std::clock_t>::max();
+    for (int i = 0; i < 10; ++i) {
+        const std::clock_t start = std::clock();
         for (int n = 0; n < 8; ++n) {
             auto c = std::make_unique<Chunk>();
             c->cx = -7 + n;
             w.terrain().fill(*c);
         }
-        bestQueue = std::min(bestQueue, Clock::now() - t0);
+        queueCpu = std::min(queueCpu, std::clock() - start);
     }
-    CHECK(bestDestroy < bestQueue / 2);
+    bool discarded = false;
+    for (int i = 0; i < 300 && !discarded; ++i) {
+        const std::clock_t start = std::clock();
+        auto streamer = std::make_unique<ChunkStreamer>(w);
+        streamer->update(mid(-7), mid(4), 4);
+        CHECK(!streamer->idle());
+        streamer.reset();
+        discarded = std::clock() - start < queueCpu / 2;
+    }
+    CHECK(discarded);
 }
 
 }  // namespace

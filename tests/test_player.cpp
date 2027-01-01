@@ -86,9 +86,11 @@ void testLook() {
     CHECK(p.forward().x > 0 && p.forward().y > 0);  // yaw + = direita, pitch + = cima
     // Dar voltas mantém a direção e o yaw em [0, 2pi].
     const Vec3 before = p.forward();
-    for (int i = 0; i < 9; ++i) p.applyLook(-2 * kPi / 3, 0);
-    CHECK(near(p.forward(), before));
-    CHECK(p.yaw >= 0 && p.yaw <= 2 * kPi);
+    for (float turn : {-2 * kPi / 3, 2 * kPi / 3}) {
+        for (int i = 0; i < 9; ++i) p.applyLook(turn, 0);
+        CHECK(near(p.forward(), before));
+        CHECK(p.yaw >= 0 && p.yaw <= 2 * kPi);
+    }
     // O pitch para antes da vertical (o lookAt degenera nela).
     p.applyLook(0, 10);
     CHECK(p.forward().y > 0.99f && p.pitch < kPi / 2);

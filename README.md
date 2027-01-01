@@ -191,7 +191,7 @@ ctest --test-dir build-tsan --output-on-failure
 
 **Surface (Android):** a primeira janela cria o device e o `Game`. Quando a janela some, só a surface e o swapchain são destruídos; o mundo, as malhas e as texturas continuam na memória e servem à janela seguinte. Se o driver perder a surface, ela é recriada na mesma janela. Sem janela ou sem foco o laço dorme até o próximo evento.
 
-**Save:** o jogo grava a cada 30 s se algo mudou, ao ir para segundo plano e ao sair (no desktop, também com `Ctrl+C` ou `kill`).
+**Save:** o jogo grava a cada 30 s se algo mudou, ao ir para segundo plano e ao sair (no desktop, também com `Ctrl+C`, `kill` ou ao fechar o terminal). No desktop, um mundo só abre em uma janela por vez.
 
 - Android: `world.vcs`, no armazenamento interno do app. Desinstalar ou limpar os dados apaga o mundo; não há backup na nuvem.
 - Desktop: `$XDG_DATA_HOME/voxelcraft/world-<semente>.vcs`, ou `~/.local/share/voxelcraft/` se a variável não estiver definida.

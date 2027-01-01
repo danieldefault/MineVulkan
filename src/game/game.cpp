@@ -12,7 +12,9 @@ constexpr double kFixedStep = 1.0 / 60.0;
 constexpr double kMaxFrameTime = 0.1;  // s simulados por frame: uma travada não vira uma rajada de passos
 constexpr double kAutosaveSeconds = 30.0;
 constexpr double kStatsSeconds = 2.0;
-constexpr float kMinSavedMove = 0.5f;  // blocos; andar menos que isso não justifica gravar
+// Mover-se ou girar menos que isto não justifica gravar.
+constexpr float kMinSavedMove = 0.5f;  // blocos
+constexpr float kMinSavedLook = 0.1f;  // rad
 constexpr float kReach = 6.0f;
 constexpr int kSpawnChunks = 2;  // raio, em chunks, gerado antes do primeiro frame
 constexpr int kIconSize = kTileSize / 2;  // mip 1
@@ -76,6 +78,8 @@ Game::Game(Renderer& renderer, const GameConfig& cfg, LoadedState state)
         player_.applyLook(cfg.spawnYaw, cfg.spawnPitch);
     }
     prevPos_ = savedPos_ = player_.pos;
+    savedYaw_ = player_.yaw;
+    savedPitch_ = player_.pitch;
     savedSlot_ = selected_;
 }
 
@@ -101,7 +105,8 @@ void Game::cancelInput() {
 void Game::saveIfDirty() {
     if (!saveEnabled_) return;
     if (world_.editRevision() == savedRevision_ && selected_ == savedSlot_ &&
-        length(player_.pos - savedPos_) <= kMinSavedMove)
+        length(player_.pos - savedPos_) <= kMinSavedMove && std::fabs(player_.yaw - savedYaw_) <= kMinSavedLook &&
+        std::fabs(player_.pitch - savedPitch_) <= kMinSavedLook)
         return;
     SaveData data;
     data.seed = world_.terrain().seed();
@@ -113,6 +118,8 @@ void Game::saveIfDirty() {
     if (!writeSave(cfg_.savePath, data)) return;  // segue sujo: tenta de novo na próxima vez
     savedRevision_ = world_.editRevision();
     savedPos_ = player_.pos;
+    savedYaw_ = player_.yaw;
+    savedPitch_ = player_.pitch;
     savedSlot_ = selected_;
 }
 

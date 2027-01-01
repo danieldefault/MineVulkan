@@ -11,10 +11,12 @@
         android:label="@string/app_name"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <!-- configChanges completo: mudança fora da lista recria a activity e interrompe a partida. -->
+        <!-- singleTop: até o Android 10, abrir pelo ícone um app iniciado pelo instalador criaria outra instância. -->
         <activity
             android:name="android.app.NativeActivity"
             android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape">
             <meta-data
                 android:name="android.app.lib_name"

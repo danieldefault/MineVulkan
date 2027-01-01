@@ -2,11 +2,14 @@
 // Funciona em X11 e em Wayland via XWayland.
 // Controles: WASD mover, espaço pular, mouse olhar, botão esq. quebrar, dir. colocar,
 // 1-9, 0/roda selecionar bloco, Esc libera o mouse, clique captura de novo.
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <xcb/xcb.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_xcb.h>
 
+#include <cerrno>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -337,6 +340,20 @@ bool pollEvents(Window& win, Renderer& renderer, Game& game, Keys& keys, FrameIn
     return open;
 }
 
+// Duas janelas no mesmo mundo: a última a gravar apagaria as construções da outra.
+// O descritor fica aberto de propósito; a trava cai com o processo, mesmo se ele for morto.
+bool lockWorld(const std::string& savePath) {
+    const std::string path = savePath + ".lock";
+    const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0) return true;
+    if (fd >= 0 && errno == EWOULDBLOCK) {
+        LOGE("%s já está aberto em outra janela (use --save ou --no-save)", savePath.c_str());
+        return false;
+    }
+    LOGW("Sem trava em %s: %s", path.c_str(), std::strerror(errno));
+    return true;
+}
+
 // Roda até o usuário sair, um sinal, um erro ou --frames. Retorna false em caso de erro.
 bool runGame(Window& win, Renderer& renderer, const Options& opt) {
     Game game(renderer, opt.game);
@@ -393,11 +410,12 @@ int main(int argc, char** argv) {
     const char* validationEnv = std::getenv("VC_VALIDATION");
     const bool validation = validationEnv && std::strcmp(validationEnv, "0") != 0;
 
-    // Ctrl+C e kill saem pelo fim do laço, que salva o mundo.
+    if (!opt.game.savePath.empty() && !lockWorld(opt.game.savePath)) return 1;
+
+    // Ctrl+C, kill, fechar o terminal e `| head` saem pelo fim do laço, que salva o mundo.
     struct sigaction action {};
     action.sa_handler = onQuitSignal;
-    sigaction(SIGINT, &action, nullptr);
-    sigaction(SIGTERM, &action, nullptr);
+    for (int sig : {SIGINT, SIGTERM, SIGHUP, SIGPIPE}) sigaction(sig, &action, nullptr);
 
     Window win;
     if (!win.open()) return 1;
