@@ -8,29 +8,37 @@ constexpr double kTapMaxTime = 0.30;     // s
 constexpr double kHoldBreakTime = 0.40;  // s até quebrar
 constexpr double kBreakRepeat = 0.30;    // s entre quebras segurando
 constexpr float kLookSensitivity = 3.0f; // radianos por altura de tela arrastada
+constexpr float kDragThreshold = 0.03f;  // em unidades da HUD: abaixo disso ainda é toque
 constexpr float kDeadZone = 0.12f;
+// Folga das áreas de toque: errar por pouco um controle não pode virar "colocar bloco".
+constexpr float kJumpSlack = 1.3f;     // em raios do botão
+constexpr float kHotbarSlack = 0.35f;  // em slots, acima e nas laterais
 }  // namespace
 
-HudLayout computeHudLayout(float w, float h, int hotbarSize) {
+HudLayout computeHudLayout(float w, float h, int hotbarSize, float maxUnit) {
     HudLayout l;
-    float margin = h * 0.04f;
-    l.slot = std::min(h * 0.095f, (w * 0.5f) / static_cast<float>(hotbarSize));
+    // Em janela estreita a largura limita a escala; senão joystick e pulo se cruzariam.
+    const float u = std::min({h, w * 0.75f, maxUnit});
+    const float margin = u * 0.04f;
+    l.unit = u;
+    l.slot = std::min(u * 0.095f, (w * 0.5f) / static_cast<float>(hotbarSize));
     l.hotbarX = (w - l.slot * static_cast<float>(hotbarSize)) * 0.5f;
     l.hotbarY = h - l.slot - margin * 0.5f;
-    l.jumpR = h * 0.085f;
+    l.jumpR = u * 0.085f;
     l.jumpX = w - l.jumpR - margin * 2.0f;
     l.jumpY = h - l.jumpR - margin * 2.5f;
-    l.stickR = h * 0.13f;
+    l.stickR = u * 0.13f;
     l.stickX = l.stickR + margin * 2.5f;
     l.stickY = h - l.stickR - margin * 2.5f;
     return l;
 }
 
-void TouchControls::setScreen(float w, float h, int hotbarSize) {
-    w_ = std::max(w, 1.0f);
-    h_ = std::max(h, 1.0f);
+void TouchControls::setScreen(float w, float h, int hotbarSize, float maxUnit) {
+    if (w <= 0 || h <= 0) return;  // janela minimizada: mantém o último layout válido
+    w_ = w;
+    h_ = h;
     hotbarSize_ = hotbarSize;
-    hud_ = computeHudLayout(w_, h_, hotbarSize_);
+    hud_ = computeHudLayout(w, h, hotbarSize, maxUnit);
 }
 
 TouchControls::Touch* TouchControls::find(int id) {
@@ -40,6 +48,7 @@ TouchControls::Touch* TouchControls::find(int id) {
 }
 
 void TouchControls::onDown(int id, float x, float y, double t) {
+    if (h_ <= 0) return;
     Touch* slot = find(id);
     if (!slot) slot = find(-1);
     if (!slot) return;
@@ -50,16 +59,18 @@ void TouchControls::onDown(int id, float x, float y, double t) {
     tc.y0 = tc.y = tc.lastY = y;
     tc.t0 = t;
 
-    float jx = x - hud_.jumpX, jy = y - hud_.jumpY;
-    float jr = hud_.jumpR * 1.3f;
-    bool inHotbar = y >= hud_.hotbarY && x >= hud_.hotbarX &&
-                    x < hud_.hotbarX + hud_.slot * static_cast<float>(hotbarSize_);
+    // Pulo: o círculo com folga e todo o canto inferior direito, até as bordas da tela.
+    const float jx = std::max(hud_.jumpX - x, 0.0f), jy = std::max(hud_.jumpY - y, 0.0f);
+    const float jr = hud_.jumpR * kJumpSlack;
+    const float slotPos = (x - hud_.hotbarX) / hud_.slot;
+    const bool inHotbar = y >= hud_.hotbarY - hud_.slot * kHotbarSlack && slotPos >= -kHotbarSlack &&
+                          slotPos < static_cast<float>(hotbarSize_) + kHotbarSlack;
     if (jx * jx + jy * jy <= jr * jr) {
         tc.role = Role::Jump;
+        pendingJump_ = true;
     } else if (inHotbar) {
         tc.role = Role::Hotbar;
-        tc.slot = static_cast<int>((x - hud_.hotbarX) / hud_.slot);
-        pendingSlot_ = std::clamp(tc.slot, 0, hotbarSize_ - 1);
+        pendingSlot_ = std::clamp(static_cast<int>(slotPos), 0, hotbarSize_ - 1);
     } else if (x < w_ * 0.4f) {
         // Só um dedo controla o joystick por vez.
         bool hasMove = false;
@@ -80,7 +91,8 @@ void TouchControls::onMove(int id, float x, float y) {
         pendingYaw_ += dx / h_ * kLookSensitivity;
         pendingPitch_ -= dy / h_ * kLookSensitivity;
         float mx = x - tc->x0, my = y - tc->y0;
-        if (mx * mx + my * my > (h_ * 0.03f) * (h_ * 0.03f)) tc->moved = true;
+        const float limit = hud_.unit * kDragThreshold;
+        if (mx * mx + my * my > limit * limit) tc->moved = true;
     }
     tc->lastX = x;
     tc->lastY = y;
@@ -93,8 +105,15 @@ void TouchControls::onUp(int id, double t) {
     *tc = Touch{};
 }
 
+void TouchControls::onCancel(int id) {
+    if (Touch* tc = find(id)) *tc = Touch{};
+}
+
 void TouchControls::onCancelAll() {
-    for (auto& t : touches_) t = Touch{};
+    touches_.fill(Touch{});
+    pendingYaw_ = pendingPitch_ = 0;
+    pendingPlace_ = pendingJump_ = false;
+    pendingSlot_ = -1;
 }
 
 void TouchControls::poll(double t, FrameInput& out) {
@@ -103,6 +122,8 @@ void TouchControls::poll(double t, FrameInput& out) {
     pendingYaw_ = pendingPitch_ = 0;
     if (pendingPlace_) out.placeBlock = true;
     pendingPlace_ = false;
+    if (pendingJump_) out.player.jump = true;
+    pendingJump_ = false;
     if (pendingSlot_ >= 0) out.selectSlot = pendingSlot_;
     pendingSlot_ = -1;
 
@@ -121,7 +142,7 @@ void TouchControls::poll(double t, FrameInput& out) {
             }
             case Role::Jump: out.player.jump = true; break;
             case Role::Look:
-                if (!tc.moved) {
+                if (tc.breaking || !tc.moved) {
                     double held = t - tc.t0;
                     if (!tc.breaking && held >= kHoldBreakTime) {
                         tc.breaking = true;
@@ -172,5 +193,6 @@ void TouchControls::buildUi(UiBuilder& ui) const {
     ui.verts.insert(ui.verts.end(), {t0, t2, t1});
 
     // Indicador de "segurando para quebrar"
-    if (breaking) ui.ring(breaking->x, breaking->y, h_ * 0.05f, h_ * 0.008f, uiColor(255, 255, 255, 180), 24);
+    if (breaking)
+        ui.ring(breaking->x, breaking->y, hud_.unit * 0.05f, hud_.unit * 0.008f, uiColor(255, 255, 255, 180), 24);
 }

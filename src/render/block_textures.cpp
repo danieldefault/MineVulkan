@@ -10,7 +10,8 @@ void BlockTextures::create(const Gpu& gpu) {
     si.magFilter = VK_FILTER_NEAREST;
     si.minFilter = VK_FILTER_NEAREST;
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    // Os UVs da malha são 0 ou 1: com REPEAT, o 1 exato na borda do bloco leria o texel do lado oposto.
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.maxLod = VK_LOD_CLAMP_NONE;  // sem clamp de LOD (recomendação Arm)
     VK_CHECK(vkCreateSampler(gpu.device, &si, nullptr, &sampler));
 

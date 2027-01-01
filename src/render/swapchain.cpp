@@ -8,6 +8,20 @@ namespace {
 // Troque para false se a imagem aparecer girada em algum aparelho: o compositor
 // do Android passa a fazer a rotação (custa um pouco de desempenho).
 constexpr bool kUsePreRotation = true;
+
+VkSurfaceTransformFlagBitsKHR chooseTransform(const VkSurfaceCapabilitiesKHR& caps) {
+    VkSurfaceTransformFlagsKHR wanted = kUsePreRotation ? caps.currentTransform : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    if (caps.supportedTransforms & wanted) return static_cast<VkSurfaceTransformFlagBitsKHR>(wanted);
+    return caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+                                                                            : caps.currentTransform;
+}
+
+VkExtent2D chooseExtent(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D fallback) {
+    if (caps.currentExtent.width != 0xFFFFFFFFu) return caps.currentExtent;
+    return {std::clamp(fallback.width, caps.minImageExtent.width, caps.maxImageExtent.width),
+            std::clamp(fallback.height, caps.minImageExtent.height, caps.maxImageExtent.height)};
+}
+
 bool hasStencil(VkFormat f) { return f == VK_FORMAT_D24_UNORM_S8_UINT || f == VK_FORMAT_D32_SFLOAT_S8_UINT; }
 }  // namespace
 
@@ -25,12 +39,33 @@ void Swapchain::pickDepthFormat(const Gpu& gpu) {
     }
 }
 
+bool Swapchain::checkLost(VkResult r, const char* call) {
+    if (r != VK_ERROR_SURFACE_LOST_KHR && r != VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) return false;
+    if (!lost) LOGE("Surface perdida: %s devolveu %d", call, r);
+    lost = true;
+    return true;
+}
+
+void Swapchain::refreshDirty(const Gpu& gpu) {
+    VkSurfaceCapabilitiesKHR caps;
+    VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical, surface, &caps);
+    if (checkLost(r, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")) return;
+    VK_CHECK(r);
+    VkExtent2D now = chooseExtent(caps, fallbackExtent);
+    if (chooseTransform(caps) != transform_ || now.width != logicalExtent.width || now.height != logicalExtent.height)
+        dirty = true;
+}
+
 bool Swapchain::create(const Gpu& gpu) {
     VkSurfaceCapabilitiesKHR caps;
-    VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical, surface, &caps));
+    VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical, surface, &caps);
+    if (checkLost(r, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")) return false;
+    VK_CHECK(r);
 
     uint32_t fn = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(gpu.physical, surface, &fn, nullptr);
+    r = vkGetPhysicalDeviceSurfaceFormatsKHR(gpu.physical, surface, &fn, nullptr);
+    if (checkLost(r, "vkGetPhysicalDeviceSurfaceFormatsKHR")) return false;
+    VK_CHECK(r);
     std::vector<VkSurfaceFormatKHR> formats(fn);
     vkGetPhysicalDeviceSurfaceFormatsKHR(gpu.physical, surface, &fn, formats.data());
     // UNORM de propósito: texturas e cores são tratadas em espaço gamma (visual "clássico").
@@ -44,23 +79,17 @@ bool Swapchain::create(const Gpu& gpu) {
             break;
         }
 
-    VkSurfaceTransformFlagBitsKHR transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    if (kUsePreRotation && (caps.supportedTransforms & caps.currentTransform)) transform = caps.currentTransform;
-    else if (!(caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)) transform = caps.currentTransform;
-
-    VkExtent2D current = caps.currentExtent;
-    if (current.width == 0xFFFFFFFFu) {
-        current.width = std::clamp(fallbackExtent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-        current.height = std::clamp(fallbackExtent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
-    }
+    VkExtent2D current = chooseExtent(caps, fallbackExtent);
     if (current.width == 0 || current.height == 0) return false;  // janela minimizada
 
     // No Android, currentExtent vem na orientação atual; com pré-rotação de 90/270
     // o swapchain é criado na orientação nativa (dimensões trocadas).
-    bool swapped = transform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR || transform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
+    transform_ = chooseTransform(caps);
+    bool swapped = transform_ == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ||
+                   transform_ == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
     logicalExtent = current;
     extent = swapped ? VkExtent2D{current.height, current.width} : current;
-    switch (transform) {
+    switch (transform_) {
         case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR: preRotation = {0, -1, 1, 0}; break;
         case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: preRotation = {-1, 0, 0, -1}; break;
         case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: preRotation = {0, 1, -1, 0}; break;
@@ -90,13 +119,20 @@ bool Swapchain::create(const Gpu& gpu) {
     sci.imageArrayLayers = 1;
     sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    sci.preTransform = transform;
+    sci.preTransform = transform_;
     sci.compositeAlpha = alpha;
     sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // vsync, sempre disponível, economiza bateria
     sci.clipped = VK_TRUE;
     sci.oldSwapchain = old;
-    VK_CHECK(vkCreateSwapchainKHR(gpu.device, &sci, nullptr, &handle));
-    if (old) vkDestroySwapchainKHR(gpu.device, old, nullptr);
+    handle = VK_NULL_HANDLE;
+    r = vkCreateSwapchainKHR(gpu.device, &sci, nullptr, &handle);
+    if (old) vkDestroySwapchainKHR(gpu.device, old, nullptr);  // foi aposentado mesmo se a criação falhou
+    if (checkLost(r, "vkCreateSwapchainKHR")) return false;
+    if (r == VK_ERROR_INITIALIZATION_FAILED) {  // recusa do driver, p. ex. janela mudou depois da consulta
+        LOGW("vkCreateSwapchainKHR: %d; tentando de novo", r);
+        return false;
+    }
+    VK_CHECK(r);
 
     if (chosen.format != colorFormat) {
         if (renderPass) vkDestroyRenderPass(gpu.device, renderPass, nullptr);
@@ -147,7 +183,7 @@ bool Swapchain::create(const Gpu& gpu) {
     }
     dirty = false;
     LOGI("Swapchain %ux%u (lógico %ux%u), %u imagens, transform=%d", extent.width, extent.height,
-         logicalExtent.width, logicalExtent.height, n, static_cast<int>(transform));
+         logicalExtent.width, logicalExtent.height, n, static_cast<int>(transform_));
     return true;
 }
 
@@ -168,6 +204,7 @@ void Swapchain::destroySurface(const Gpu& gpu) {
     handle = VK_NULL_HANDLE;
     if (surface) vkDestroySurfaceKHR(gpu.instance, surface, nullptr);
     surface = VK_NULL_HANDLE;
+    lost = false;
 }
 
 void Swapchain::createRenderPass(const Gpu& gpu) {

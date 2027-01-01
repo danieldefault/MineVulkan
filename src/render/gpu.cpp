@@ -31,13 +31,12 @@ bool Gpu::createInstance(const std::vector<const char*>& platformExtensions, boo
         vkEnumerateInstanceLayerProperties(&n, props.data());
         bool found = false;
         for (const auto& p : props) found |= std::strcmp(p.layerName, "VK_LAYER_KHRONOS_validation") == 0;
-        if (found) {
-            layers.push_back("VK_LAYER_KHRONOS_validation");
-            exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-        } else {
-            LOGW("Camada de validação não encontrada; seguindo sem ela");
-            enableValidation = false;
+        if (!found) {
+            LOGE("Validação pedida, mas a camada VK_LAYER_KHRONOS_validation não foi encontrada");
+            return false;
         }
+        layers.push_back("VK_LAYER_KHRONOS_validation");
+        exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};

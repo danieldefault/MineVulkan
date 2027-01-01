@@ -37,7 +37,8 @@ public:
     bool inWater = false;  // corpo na água (atualizado em step)
 
     void applyLook(float dYaw, float dPitch);
-    void step(const World& world, const PlayerInput& in, float dt);  // passo fixo
+    // Passo fixo. Parado enquanto faltar algum chunk sob a caixa do jogador.
+    void step(const World& world, const PlayerInput& in, float dt);
 
     Vec3 eye() const { return {pos.x, pos.y + kEyeHeight, pos.z}; }
     Vec3 forward() const;
@@ -45,6 +46,8 @@ public:
 
 private:
     bool moveAxis(const World& world, int axis, float delta);  // true se colidiu
+    // Subindo um degrau, a caixa fica livre para o lado de dx ou de dz? (0 = eixo não testado)
+    bool canClimb(const World& world, float dx, float dz) const;
 };
 
 struct RayHit {

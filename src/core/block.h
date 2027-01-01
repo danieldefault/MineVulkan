@@ -1,23 +1,25 @@
 #pragma once
 #include <cstdint>
 
+// Os valores são gravados no save: nunca renumerar nem reutilizar; bloco novo entra no fim,
+// antes de BLOCK_COUNT.
 enum Block : uint8_t {
     BLOCK_AIR = 0,
-    BLOCK_GRASS,
-    BLOCK_DIRT,
-    BLOCK_STONE,
-    BLOCK_SAND,
-    BLOCK_LOG,
-    BLOCK_LEAVES,
-    BLOCK_PLANKS,
-    BLOCK_COBBLE,
-    BLOCK_BEDROCK,
-    BLOCK_SNOW,           // terra com neve por cima (tundra)
-    BLOCK_SNOW_BLOCK,     // neve compacta (picos acima da linha de neve)
-    BLOCK_SANDSTONE,
-    BLOCK_CACTUS,
-    BLOCK_SPRUCE_LEAVES,
-    BLOCK_WATER,          // translúcida, não sólida; desenhada num passe separado
+    BLOCK_GRASS = 1,
+    BLOCK_DIRT = 2,
+    BLOCK_STONE = 3,
+    BLOCK_SAND = 4,
+    BLOCK_LOG = 5,
+    BLOCK_LEAVES = 6,
+    BLOCK_PLANKS = 7,
+    BLOCK_COBBLE = 8,
+    BLOCK_BEDROCK = 9,
+    BLOCK_SNOW = 10,       // terra com neve por cima (tundra)
+    BLOCK_SNOW_BLOCK = 11, // neve compacta (picos acima da linha de neve)
+    BLOCK_SANDSTONE = 12,
+    BLOCK_CACTUS = 13,
+    BLOCK_SPRUCE_LEAVES = 14,
+    BLOCK_WATER = 15,      // translúcida, não sólida; desenhada num passe separado
     BLOCK_COUNT
 };
 

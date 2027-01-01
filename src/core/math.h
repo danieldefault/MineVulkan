@@ -82,6 +82,13 @@ inline Mat4 rot2ToMat4(const Rot2& r) {
     return m;
 }
 
+// Quadrado da distância de p ao ponto mais próximo da caixa (0 se p está dentro).
+inline float aabbDistance2(const Vec3& p, const Vec3& mn, const Vec3& mx) {
+    auto gap = [](float v, float lo, float hi) { return v < lo ? lo - v : (v > hi ? v - hi : 0.0f); };
+    Vec3 d(gap(p.x, mn.x, mx.x), gap(p.y, mn.y, mx.y), gap(p.z, mn.z, mx.z));
+    return dot(d, d);
+}
+
 // Plano de frustum: dot(n, p) + d >= 0 significa "dentro".
 struct Frustum {
     float planes[6][4];

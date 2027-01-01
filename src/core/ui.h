@@ -14,8 +14,6 @@ inline uint32_t uiColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
            (static_cast<uint32_t>(a) << 24);
 }
 
-inline uint32_t withAlpha(uint32_t rgba, uint8_t a) { return (rgba & 0x00FFFFFFu) | (static_cast<uint32_t>(a) << 24); }
-
 class UiBuilder {
 public:
     std::vector<UiVertex> verts;

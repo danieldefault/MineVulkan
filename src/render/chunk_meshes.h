@@ -13,10 +13,9 @@ class ChunkMeshes {
 public:
     void create(const Gpu& gpu);
     void destroy(const Gpu& gpu);
-    void upload(const Gpu& gpu, std::vector<Buffer>& garbage, int64_t key, int cx, int cz,
-                const std::vector<ChunkVertex>& verts, uint32_t opaqueQuads);
+    void upload(const Gpu& gpu, std::vector<Buffer>& garbage, int cx, int cz, const ChunkMesh& mesh);
     void free(std::vector<Buffer>& garbage, int64_t key);
-    // Retorna quantos chunks passaram no culling.
+    // Retorna quantos chunks passaram no culling (frustum e névoa).
     uint32_t draw(VkCommandBuffer cmd, const Pipelines& pipes, VkDescriptorSet textures, const CameraParams& cam,
                   const Rot2& preRotation);
 
@@ -29,6 +28,7 @@ private:
     };
     struct DrawItem {
         float dist2;
+        float x, z;  // canto do chunk relativo à origem de renderização
         const GpuMesh* mesh;
     };
     Buffer indexBuffer_;

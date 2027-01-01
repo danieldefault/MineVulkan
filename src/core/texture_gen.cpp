@@ -143,14 +143,3 @@ MipChain buildMipChain(const std::vector<uint32_t>& level0, int layers) {
     mc.levels = static_cast<int>(mc.data.size());
     return mc;
 }
-
-uint32_t blockAverageColor(const std::vector<uint32_t>& textures, uint8_t block) {
-    int tile = blockTile(block, (block == BLOCK_GRASS || block == BLOCK_SNOW) ? 2 : 0);  // cor do topo
-    uint32_t acc[3] = {0, 0, 0};
-    for (int i = 0; i < kTileSize * kTileSize; ++i) {
-        uint32_t p = textures[static_cast<size_t>(tile) * kTileSize * kTileSize + i];
-        for (int c = 0; c < 3; ++c) acc[c] += (p >> (8 * c)) & 0xFF;
-    }
-    const uint32_t n = kTileSize * kTileSize;
-    return (acc[0] / n) | ((acc[1] / n) << 8) | ((acc[2] / n) << 16) | (0xFFu << 24);
-}

@@ -7,6 +7,9 @@
 
 namespace {
 constexpr uint32_t kMaxUiVertices = 16384;
+#ifdef __ANDROID__
+constexpr uint32_t kGeometryCheckFrames = 30;
+#endif
 }  // namespace
 
 void Renderer::createFrames() {
@@ -43,12 +46,15 @@ bool Renderer::attachSurface(VkSurfaceKHR surface, uint32_t fallbackWidth, uint3
         sc_.pickDepthFormat(gpu_);
     }
     VkBool32 present = VK_FALSE;
-    vkGetPhysicalDeviceSurfaceSupportKHR(gpu_.physical, gpu_.queueFamily, sc_.surface, &present);
+    VkResult r = vkGetPhysicalDeviceSurfaceSupportKHR(gpu_.physical, gpu_.queueFamily, sc_.surface, &present);
+    if (sc_.checkLost(r, "vkGetPhysicalDeviceSurfaceSupportKHR")) return true;
     if (!present) {
         LOGE("Fila não suporta apresentação nesta surface");
         return false;
     }
-    return createSwapchain();
+    sc_.dirty = true;  // se falhar aqui, beginFrame() tenta de novo
+    createSwapchain();
+    return true;
 }
 
 void Renderer::notifyResize(uint32_t fallbackWidth, uint32_t fallbackHeight) {
@@ -57,14 +63,20 @@ void Renderer::notifyResize(uint32_t fallbackWidth, uint32_t fallbackHeight) {
 }
 
 void Renderer::detachSurface() {
-    if (!gpu_.device) return;
-    vkDeviceWaitIdle(gpu_.device);
+    if (gpu_.device) vkDeviceWaitIdle(gpu_.device);
     sc_.destroySurface(gpu_);
 }
 
 bool Renderer::beginFrame() {
-    if (!sc_.surface || !gpu_.device) return false;
-    if (sc_.dirty || !sc_.handle || sc_.images.empty()) {
+    if (!sc_.surface || !gpu_.device || sc_.lost) return false;
+#ifdef __ANDROID__
+    // Até o Android 9, girar 180° (paisagem -> paisagem invertida) não gera evento nem SUBOPTIMAL.
+    if (presentedFrames_ % kGeometryCheckFrames == 0) checkGeometry_ = true;
+#endif
+    if (checkGeometry_ && !sc_.dirty) sc_.refreshDirty(gpu_);
+    checkGeometry_ = false;
+    if (sc_.lost) return false;
+    if (sc_.dirty) {
         vkDeviceWaitIdle(gpu_.device);
         sc_.destroyTargets(gpu_);
         if (!createSwapchain()) return false;
@@ -75,18 +87,39 @@ bool Renderer::beginFrame() {
     f.garbage.clear();
 
     VkResult r = vkAcquireNextImageKHR(gpu_.device, sc_.handle, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE, &currentImage_);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
-        sc_.dirty = true;
-        return false;
-    }
-    if (r == VK_SUBOPTIMAL_KHR) sc_.dirty = true;  // apresenta este e recria depois
-    else if (r != VK_SUCCESS) {
-        LOGE("vkAcquireNextImageKHR: %d", r);
-        return false;
-    }
+    if (!checkPresentation(r, "vkAcquireNextImageKHR")) return false;  // fence segue sinalizada, semáforo livre
     VK_CHECK(vkResetFences(gpu_.device, 1, &f.fence));
     frameActive_ = true;
     return true;
+}
+
+bool Renderer::checkPresentation(VkResult r, const char* call) {
+    if (r == VK_SUCCESS) return true;
+    if (r == VK_SUBOPTIMAL_KHR) {
+        // Não recria direto: há surfaces em que ele volta a cada present, mesmo após recriar.
+        checkGeometry_ = true;
+        return true;
+    }
+    if (sc_.checkLost(r, call)) return false;
+    if (r != VK_ERROR_OUT_OF_DATE_KHR) LOGE("%s: %d", call, r);
+    sc_.dirty = true;
+    return false;
+}
+
+void Renderer::requireFrame(const char* call) const {
+    if (frameActive_) return;
+    LOGE("%s fora de beginFrame()/endFrame()", call);
+    std::abort();
+}
+
+void Renderer::uploadChunkMesh(int cx, int cz, const ChunkMesh& mesh) {
+    requireFrame("uploadChunkMesh");
+    chunks_.upload(gpu_, frames_[frameIndex_].garbage, cx, cz, mesh);
+}
+
+void Renderer::freeChunkMesh(int64_t key) {
+    requireFrame("freeChunkMesh");
+    chunks_.free(frames_[frameIndex_].garbage, key);
 }
 
 void Renderer::recordFrame(Frame& f, uint32_t imageIndex, const CameraParams& cam, const std::vector<UiVertex>& ui) {
@@ -160,15 +193,14 @@ void Renderer::endFrame(const CameraParams& cam, const std::vector<UiVertex>& ui
     pi.pSwapchains = &sc_.handle;
     pi.pImageIndices = &currentImage_;
     VkResult r = vkQueuePresentKHR(gpu_.queue, &pi);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) sc_.dirty = true;
-    else if (r != VK_SUCCESS) LOGE("vkQueuePresentKHR: %d", r);
+    if (checkPresentation(r, "vkQueuePresentKHR")) ++presentedFrames_;
 
     frameIndex_ = (frameIndex_ + 1) % kFramesInFlight;
 }
 
 void Renderer::shutdown() {
+    detachSurface();
     if (gpu_.device) {
-        vkDeviceWaitIdle(gpu_.device);
         chunks_.destroy(gpu_);
         for (auto& f : frames_) {
             for (auto& b : f.garbage) gpu_.destroyBuffer(b);
@@ -179,11 +211,8 @@ void Renderer::shutdown() {
         }
         textures_.destroy(gpu_);
         pipes_.destroy(gpu_.device);
-        sc_.destroySurface(gpu_);
         vkDestroyRenderPass(gpu_.device, sc_.renderPass, nullptr);
         gpu_.destroyDevice();
     }
-    if (sc_.surface) vkDestroySurfaceKHR(gpu_.instance, sc_.surface, nullptr);
-    sc_.surface = VK_NULL_HANDLE;
     gpu_.destroyInstance();
 }

@@ -6,6 +6,7 @@ class Noise2D {
 public:
     explicit Noise2D(uint32_t seed);
     float perlin(float x, float y) const;  // aprox. [-1, 1]
+    // Soma de oitavas, cada uma deslocada para que seus zeros não coincidam. Normalizado como perlin().
     float fbm(float x, float y, int octaves, float lacunarity = 2.0f, float gain = 0.5f) const;
 
 private:

@@ -1,11 +1,12 @@
 #pragma once
 #include <vulkan/vulkan.h>
 
+// Posições relativas à origem de renderização; mesmo layout dos shaders voxel.*.
 struct VoxelPush {
     float viewProj[16];
-    float chunkOrigin[4];
-    float camPos[4];
-    float fogColor[4];
+    float chunkOrigin[4];  // w = altura da superfície da água
+    float camPos[4];       // w = distância final da névoa
+    float fogColor[4];     // a = fração de camPos.w onde a névoa começa
 };
 static_assert(sizeof(VoxelPush) == 112, "push constant deve caber em 128 bytes");
 
