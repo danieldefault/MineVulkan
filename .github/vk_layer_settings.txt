@@ -1,0 +1,4 @@
+# Usado pelo smoke test da CI (VK_LAYER_SETTINGS_PATH): liga a validação de sincronização,
+# que VC_VALIDATION=1 sozinho não ativa, inclusive entre submits.
+khronos_validation.enables = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+khronos_validation.sync_queue_submit = true

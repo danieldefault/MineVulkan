@@ -2,14 +2,21 @@ name: Desktop (testes)
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Dependências
         run: |
           sudo apt-get update
@@ -20,8 +27,31 @@ jobs:
           cmake -S . -B build -G Ninja
           cmake --build build
       - name: Testes do núcleo
-        run: ./build/core_tests
-      # Renderiza 300 frames na GPU por software (lavapipe) com a camada de validação:
-      # o executável sai com código 2 se houver qualquer erro de validação do Vulkan.
+        run: ctest --test-dir build --output-on-failure
+      # Renderiza 300 frames na GPU por software (lavapipe) com a camada de validação,
+      # inclusive a de sincronização: qualquer erro faz o executável sair com código diferente de 0.
       - name: Smoke test do renderer (validação Vulkan)
-        run: xvfb-run -a env VC_VALIDATION=1 ./build/voxelcraft --frames 300 --walk --turn 0.01
+        env:
+          VC_VALIDATION: 1
+          VK_LAYER_SETTINGS_PATH: ${{ github.workspace }}/.github/vk_layer_settings.txt
+        run: xvfb-run -a ./build/voxelcraft --frames 300 --walk --turn 0.01
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["address,undefined", thread]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libvulkan-dev glslc libxcb1-dev
+      - name: Compilar
+        run: |
+          cmake -S . -B build -G Ninja -DVC_SANITIZE="${{ matrix.sanitize }}"
+          cmake --build build --target core_tests
+      - name: Testes do núcleo
+        run: ctest --test-dir build --output-on-failure
