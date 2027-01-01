@@ -167,7 +167,7 @@ O mesmo `CMakeLists.txt` é usado nas duas plataformas: no Android ele é chamad
 |---|---|
 | Distância de renderização no Android | `cfg.renderRadius` em [`src/platform/android/android_main.cpp`](src/platform/android/android_main.cpp) |
 | Chunks gerados/remalhados por frame | `GameConfig` em [`src/game/game.h`](src/game/game.h) |
-| Imagem girada em algum aparelho | `kUsePreRotation = false` em [`src/render/renderer.cpp`](src/render/renderer.cpp) |
+| Imagem girada em algum aparelho | `kUsePreRotation = false` em [`src/render/swapchain.cpp`](src/render/swapchain.cpp) |
 | Sensibilidade do toque | `kLookSensitivity` em [`src/core/touch_controls.cpp`](src/core/touch_controls.cpp) |
 | Blocos da hotbar | `kHotbar` em [`src/core/block.h`](src/core/block.h) |
 | Limiares/densidade dos biomas | `World::biomeAt` e `placeVegetationInto` em [`src/core/world.cpp`](src/core/world.cpp) |

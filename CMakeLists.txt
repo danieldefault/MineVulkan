@@ -26,7 +26,14 @@ vc_add_shaders(vc_shaders "${VC_SHADER_DIR}"
   shaders/voxel.vert shaders/voxel.frag shaders/ui.vert shaders/ui.frag)
 
 # ---------------------------------------------------------------- engine (Vulkan)
-add_library(vc_engine STATIC src/render/renderer.cpp src/game/game.cpp)
+add_library(vc_engine STATIC
+  src/render/gpu.cpp
+  src/render/swapchain.cpp
+  src/render/pipelines.cpp
+  src/render/block_textures.cpp
+  src/render/chunk_meshes.cpp
+  src/render/renderer.cpp
+  src/game/game.cpp)
 add_dependencies(vc_engine vc_shaders)
 target_include_directories(vc_engine PRIVATE "${VC_SHADER_DIR}")
 target_compile_options(vc_engine PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
